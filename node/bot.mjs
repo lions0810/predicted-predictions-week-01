@@ -139,13 +139,24 @@ export function priceQualifies({ bid, ask, endDateMs }, cfg = CONFIG) {
 }
 
 /**
+ * Carry earned per day until resolution: buying at `ask` and settling at
+ * par returns (1-ask)/ask, and an earlier resolution realizes that carry
+ * sooner, leaving fewer days of mark-to-market variance for MPPM to punish.
+ */
+export function carryPerDay({ ask, endDateMs }, nowMs) {
+  const days = Math.max((endDateMs - nowMs) / 86_400_000, 0.25);
+  return ((1 - ask) / ask) / days;
+}
+
+/**
  * Candidate filter over priced contracts
  * [{symbol, slug, question, token, bid, ask, endDateMs, volume}].
  * Keeps the near-certain side of structural near-impossibilities resolving
  * inside the window; one side per event, and an event where both sides
- * qualify (a broken/strange book) is skipped entirely.
+ * qualify (a broken/strange book) is skipped entirely. Ranked by carry per
+ * day to resolution, tightest book breaking ties.
  */
-export function filterCandidates(contracts, cfg = CONFIG) {
+export function filterCandidates(contracts, cfg = CONFIG, nowMs = Date.now()) {
   const byEvent = new Map();
   for (const c of contracts) {
     const name = `${c.question ?? ''} ${c.slug ?? ''}`;
@@ -161,8 +172,8 @@ export function filterCandidates(contracts, cfg = CONFIG) {
     if (sides.length !== 1) continue; // both sides qualify: skip the event
     picks.push(sides[0]);
   }
-  // Tightest book first, then most carry (lowest ask) inside the safe band.
-  picks.sort((a, b) => (a.ask - a.bid) - (b.ask - b.bid) || a.ask - b.ask);
+  picks.sort((a, b) =>
+    carryPerDay(b, nowMs) - carryPerDay(a, nowMs) || (a.ask - a.bid) - (b.ask - b.bid));
   return picks;
 }
 
@@ -227,6 +238,7 @@ export function planBuys({ equity, picks, positions, tranches = {}, fills = 0, f
   for (const pick of universe) {
     if (floorMode && projectedFills >= cfg.fillFloorTarget && (tranches[pick.symbol] ?? 0) >= 2) continue;
     if (!priceQualifies(pick, cfg)) continue;
+    if (pick.endDateMs <= nowMs) continue; // already ended: stale cached pick
     const isNew = !heldSymbols.has(pick.symbol) && !(tranches[pick.symbol] > 0);
     const isReserve = picks.indexOf(pick) >= cfg.maxContracts;
     if (isNew && contractsHeld >= cfg.maxContracts && !floorMode) continue;
@@ -447,7 +459,7 @@ async function refreshPicks(cfg, state, listed, nowMs) {
   const contracts = [...mapped.values()];
   const books = await fetchBooks(contracts.map((c) => c.token));
   const priced = contracts.map((c) => ({ ...c, ...(books.get(c.token) ?? {}) }));
-  const candidates = filterCandidates(priced);
+  const candidates = filterCandidates(priced, CONFIG, nowMs);
   state.picks = candidates
     .slice(0, CONFIG.maxContracts + CONFIG.reserveCandidates)
     .map((c) => c.symbol);

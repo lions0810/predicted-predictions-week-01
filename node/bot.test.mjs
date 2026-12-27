@@ -5,6 +5,7 @@ import { test } from 'node:test';
 
 import {
   CONFIG,
+  carryPerDay,
   checkGuards,
   contractSymbol,
   eventKey,
@@ -134,6 +135,32 @@ test('candidate filter skips an event where both sides qualify', () => {
     contract({ symbol: 'PUTIN_OUT_BEFORE_2027_YES.POLYMARKET', token: '112', bid: 0.98, ask: 0.99 }),
   ]);
   assert.equal(picks.length, 0);
+});
+
+test('candidate ranking: most carry per day to resolution first', () => {
+  const sooner = contract({
+    symbol: 'SOONER_OUT_NO.POLYMARKET', slug: 'sooner-out-before-2027',
+    question: 'Leader out before 2027?', token: '201',
+    bid: 0.98, ask: 0.985, endDateMs: Date.parse('2026-12-29T00:00:00Z'),
+  });
+  const later = contract({
+    symbol: 'LATER_OUT_NO.POLYMARKET', slug: 'later-out-before-2027',
+    question: 'Leader out before 2027?', token: '202',
+    bid: 0.97, ask: 0.975, endDateMs: Date.parse('2027-01-02T00:00:00Z'),
+  });
+  // Later has more total carry, sooner earns it faster per day.
+  assert.ok(carryPerDay(sooner, NOW) > carryPerDay(later, NOW));
+  const picks = filterCandidates([later, sooner], CONFIG, NOW);
+  assert.deepEqual(picks.map((p) => p.symbol), [sooner.symbol, later.symbol]);
+});
+
+test('sizing: a cached pick that has already ended is never bought', () => {
+  const stale = pick(1, { endDateMs: Date.parse('2026-12-29T00:00:00Z') });
+  const orders = planBuys({
+    equity: 10_000, picks: [stale], positions: new Map(),
+    nowMs: Date.parse('2026-12-30T00:00:00Z'),
+  });
+  assert.equal(orders.length, 0);
 });
 
 test('guards: day loss >1% or drawdown >2.5% blocks new buys', () => {

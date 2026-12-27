@@ -33,8 +33,11 @@ carry is realized before the deadline instead of sitting in a mark.
   an extreme price, a capture) and must not match the exclusion list
   (ceasefire-continues, sports, entertainment, elections, nominations, and
   other genuinely two-sided markets). One side per event; if both sides
-  somehow qualify, the event is skipped. The live price band is re-checked
-  before every buy, so a contract that reprices is never chased.
+  somehow qualify, the event is skipped. Candidates are ranked by carry
+  earned per day until resolution (earlier resolution realizes the carry
+  sooner, leaving fewer days of mark variance), tightest book breaking
+  ties. The live price band is re-checked before every buy, so a contract
+  that reprices — or has already ended — is never chased.
 - **Sizing.** Up to 8 contracts, each targeting 7% of equity, at most 56%
   of equity deployed in total, no single order above 8% of equity. Entries
   are staged in two half-size tranches (3.5% each) across consecutive ticks,
